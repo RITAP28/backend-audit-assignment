@@ -1,12 +1,8 @@
 # Backend Audit Trail Service
 
-This project implements a backend service that tracks every change made to an entity
-over time and allows querying historical state, inspecting changes, and reconstructing
-entity data at any point in time.
+This project implements a backend service that tracks every change made to an entity over time and allows querying historical state, inspecting changes, and reconstructing entity data at any point in time.
 
-The system is intentionally designed to be **diff-based**, **explicit**, and fully
-controlled by application code, without using database triggers, ORM auto-audit
-features, versioned tables, or full snapshots.
+The system is intentionally designed to be **diff-based**, **explicit**, and fully controlled by application code, without using database triggers, ORM auto-audit features, versioned tables, or full snapshots.
 
 ---
 
@@ -20,8 +16,7 @@ The goal of this project is to design and implement a backend system that:
 - Allows reconstructing the state of a project at any timestamp
 - Avoids storing full snapshots on every update
 
-This problem is commonly encountered in systems requiring auditing, compliance,
-and historical inspection.
+This problem is commonly encountered in systems requiring auditing, compliance, and historical inspection.
 
 ---
 
@@ -36,31 +31,35 @@ A project has the following structure:
     "any": "json"
   }
 }
-The structure of data is schema-less and can evolve over time, so the system must
-support flexible and dynamic fields.
+```
 
-🧱 Data Model
-Projects Table
+The structure of `data` is schema-less and can evolve over time, so the system must support flexible and dynamic fields.
+
+---
+
+## 🧱 Data Model
+
+### Projects Table
+
 Stores only the latest state of a project.
 
-sql
-Copy code
+```sql
 CREATE TABLE projects (
   id TEXT PRIMARY KEY,
   data JSONB NOT NULL,
   deleted_at TIMESTAMP NULL
 );
-data is stored as JSONB to allow schema flexibility
+```
 
-deleted_at is used for soft deletion
+- `data` is stored as JSONB to allow schema flexibility
+- `deleted_at` is used for soft deletion
+- No historical versions are stored here
 
-No historical versions are stored here
+### Audit Events Table
 
-Audit Events Table
 Stores the complete change history as diffs.
 
-sql
-Copy code
+```sql
 CREATE TABLE audit_events (
   id SERIAL PRIMARY KEY,
   entity_type TEXT NOT NULL,
@@ -69,167 +68,192 @@ CREATE TABLE audit_events (
   diff JSONB,
   created_at TIMESTAMP DEFAULT NOW()
 );
+```
+
 Each audit event contains:
 
-Entity type (project)
+- Entity type (`project`)
+- Entity ID
+- Action (`create`, `update`, `delete`)
+- Timestamp
+- Diff containing only changed fields
 
-Entity ID
+---
 
-Action (create, update, delete)
+## 🔍 How Diffs Are Computed
 
-Timestamp
-
-Diff containing only changed fields
-
-🔍 How Diffs Are Computed
 Diffs are computed entirely in application code.
 
-On Create
-The full data object is stored as the initial diff
+### On Create
 
-On Update (partial updates only)
-Fetch the current state from the database
+The full data object is stored as the initial diff.
 
-Merge the existing data with the incoming partial update
+### On Update (partial updates only)
 
-Compare old and new values field-by-field
-
-Store only the changed fields in the diff
+1. Fetch the current state from the database
+2. Merge the existing data with the incoming partial update
+3. Compare old and new values field-by-field
+4. Store only the changed fields in the diff
 
 Example diff:
 
-json
-Copy code
+```json
 {
   "price": { "old": 100, "new": 120 },
   "status": { "old": "draft", "new": "approved" }
 }
-On Delete
-The project is soft deleted
+```
 
-The full last state is stored in the audit event
+### On Delete
 
-🕰️ State Reconstruction
-To reconstruct a project’s state at a given timestamp:
+- The project is soft deleted
+- The full last state is stored in the audit event
 
-Fetch all audit events for the project up to the given time
+---
 
-Sort them chronologically
+## 🕰️ State Reconstruction
 
-Start with an empty object
+To reconstruct a project's state at a given timestamp:
 
-Replay each diff in order
-
-If a delete event is encountered, return null
+1. Fetch all audit events for the project up to the given time
+2. Sort them chronologically
+3. Start with an empty object
+4. Replay each diff in order
+5. If a delete event is encountered, return null
 
 This approach guarantees correctness without storing full snapshots.
 
-🔄 Supported Operations
-Create a project
+---
 
-Update a project (partial updates only)
+## 🔄 Supported Operations
 
-Delete a project
+- Create a project
+- Update a project (partial updates only)
+- Delete a project
+- Fetch full audit history
+- Reconstruct project state at a given timestamp
 
-Fetch full audit history
+---
 
-Reconstruct project state at a given timestamp
+## 🚀 API Endpoints
 
-🚀 API Endpoints
-Create Project
-bash
-Copy code
+### Create Project
+
+```http
 POST /projects/:id
-Update Project
-bash
-Copy code
+```
+
+### Update Project
+
+```http
 PATCH /projects/:id
-Delete Project
-bash
-Copy code
+```
+
+### Delete Project
+
+```http
 DELETE /projects/:id
-Fetch Audit History
-bash
-Copy code
+```
+
+### Fetch Audit History
+
+```http
 GET /projects/:id/history
-Reconstruct State
-ruby
-Copy code
+```
+
+### Reconstruct State
+
+```http
 GET /projects/:id/state?at=<ISO_TIMESTAMP>
-🧪 Testing
+```
+
+---
+
+## 🧪 Testing
+
 The API was tested using Postman by performing the following steps:
 
-Create a project
+1. Create a project
+2. Apply multiple partial updates
+3. Fetch the full audit history
+4. Reconstruct project state at different timestamps
+5. Verify deletion behavior
 
-Apply multiple partial updates
+---
 
-Fetch the full audit history
+## 🛠️ Tech Stack
 
-Reconstruct project state at different timestamps
-
-Verify deletion behavior
-
-🛠️ Tech Stack
-Node.js
-
-Express
-
-TypeScript
-
-PostgreSQL
-
-pg (no ORM)
+- Node.js
+- Express
+- TypeScript
+- PostgreSQL
+- pg (no ORM)
 
 All database interactions are written using explicit SQL queries.
 
-▶️ Running the Project Locally
-1. Clone the repository
-bash
-Copy code
+---
+
+## ▶️ Running the Project Locally
+
+### 1. Clone the repository
+
+```bash
 git clone <your-repo-url>
 cd backend-audit
-2. Install dependencies
-bash
-Copy code
+```
+
+### 2. Install dependencies
+
+```bash
 npm install
-3. Configure environment variables
-Create a .env file in the root directory:
+```
 
-env
-Copy code
+### 3. Configure environment variables
+
+Create a `.env` file in the root directory:
+
+```env
 DATABASE_URL=postgresql://<user>:<password>@<host>/<db>?sslmode=require
-4. Apply database schema
-Make sure PostgreSQL and psql are installed, then run:
+```
 
-bash
-Copy code
+### 4. Apply database schema
+
+Make sure PostgreSQL and `psql` are installed, then run:
+
+```bash
 psql "$DATABASE_URL" < db/schema.sql
+```
+
 This will create the required tables.
 
-5. Run the server
-bash
-Copy code
+### 5. Run the server
+
+```bash
 npm run dev
+```
+
 The server will start on:
 
-arduino
-Copy code
+```
 http://localhost:3000
-📈 Scaling Considerations
+```
+
+---
+
+## 📈 Scaling Considerations
+
 At scale, reconstructing state by replaying all events may become expensive.
 
 Possible optimizations include:
 
-Periodic checkpointing
+- Periodic checkpointing
+- Caching reconstructed states
+- Limiting replay windows
 
-Caching reconstructed states
+These optimizations were intentionally not implemented to keep the design simple and aligned with the assignment constraints.
 
-Limiting replay windows
+---
 
-These optimizations were intentionally not implemented to keep the design simple
-and aligned with the assignment constraints.
+## ⚖️ Design Trade-offs
 
-⚖️ Design Trade-off
-The primary trade-off is the cost of replaying all audit events to reconstruct
-state. While this approach ensures correctness and transparency, a production
-system would likely introduce controlled snapshotting or caching strategies.
+The primary trade-off is the cost of replaying all audit events to reconstruct state. While this approach ensures correctness and transparency, a production system would likely introduce controlled snapshotting or caching strategies.
